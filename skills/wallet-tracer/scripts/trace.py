@@ -90,8 +90,12 @@ def main(argv=None):
                     + ". Totals cover the fill window only; do not match them to an all-time claim.")
         if a.job in ("risk", "all"):
             out["risk"] = hl.risk_row(now, fills, meta)
+            # Read the habits score and tier here before giving a wallet type tag.
+            out["fillscope_report"] = hl.fillscope_report_url(addr)
     if a.job in ("labels", "all"):
-        out["labels"] = hl.hl_labels(client, addr) or "unlabelled"
+        labels = hl.hl_labels(client, addr)
+        out["labels"] = [x for x in labels if x["label"]] or "unlabelled"
+        out["label_sources_down"] = [x["source"] for x in labels if not x["label"]]
     out["api_calls"] = client.calls
 
     text = json.dumps(out, indent=2)

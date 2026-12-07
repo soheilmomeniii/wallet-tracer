@@ -17,6 +17,13 @@ import urllib.request
 INFO_URL = "https://api.hyperliquid.xyz/info"
 LEADERBOARD_URL = "https://stats-data.hyperliquid.xyz/Mainnet/leaderboard"
 ALIASES_URL = "https://api.hypurrscan.io/globalAliases"
+FILLSCOPE = "https://fillscope.vercel.app"
+FILLSCOPE_KNOWN_URL = FILLSCOPE + "/app/known.json"  # {address: [name, x_handle]}
+
+
+def fillscope_report_url(addr):
+    """The Fillscope trade review for a wallet: habits score, tier, leak tags."""
+    return f"{FILLSCOPE}/w/{addr.lower()}"
 
 FILL_PAGE = 2000  # userFillsByTime returns at most this many rows per call
 # The public API does not keep full fill history. The docs say "only the 10000
@@ -598,6 +605,14 @@ def hl_labels(client, addr):
             out.append({"label": hit, "source": "Hypurrscan globalAliases"})
     except Exception as e:  # a label source being down is a gap, not a failure
         out.append({"label": None, "source": f"Hypurrscan globalAliases unreachable: {e!r}"})
+    try:
+        known = cached_json(FILLSCOPE_KNOWN_URL, "fillscope-known")
+        hit = next((v for k, v in known.items() if k.lower() == a), None)
+        if hit:
+            out.append({"label": hit[0], "x_handle": hit[1] or None,
+                        "source": "Fillscope known traders (a third-party tag; open /top for its source)"})
+    except Exception as e:
+        out.append({"label": None, "source": f"Fillscope known traders unreachable: {e!r}"})
     try:
         v = client.post({"type": "vaultDetails", "vaultAddress": addr})
         if v and v.get("name"):

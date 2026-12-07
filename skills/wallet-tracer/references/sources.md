@@ -1,6 +1,6 @@
 # Wallet tracer: calls and sources
 
-(tested) = answered from the shell on 24 Nov 2026. (tested 7 Dec) = answered again on 7 Dec 2026 while the scripts were written. Endpoints change; when a call fails, say so and list it under gaps.
+(tested) = answered from the shell on 24 Nov 2026. (tested 7 Dec) = answered again on 7 Dec 2026, when the scripts were written and the calls in this file were run again (all except `userTwapSliceFills`). Endpoints change; when a call fails, say so and list it under gaps.
 
 The Hyperliquid calls below are already coded in `scripts/hl.py`. This file is the reference for what they do and for everything the scripts do not cover.
 
@@ -37,47 +37,61 @@ Run `python3 scripts/trace.py chain <address>`.
 4. payoff = average win / average loss over closed episodes (above 1 means the wins are bigger), plus win rate, never win rate alone;
 5. share of realised P&L from the top 4 episodes, and the P&L without them (the share is empty when realised P&L is not positive);
 6. peak open gain vs realised P&L: needs price history, so the script leaves it empty.
-State the fill window and whether the history is capped. Wallet type tag, from evidence only:
+State the fill window and whether the history is capped.
+
+### Wallet type tag: check Fillscope first
+
+Do not tag a wallet from the risk row alone. Before any tag, check Fillscope (`https://fillscope.vercel.app`, tested 7 Dec), which reviews the same public fills over the last 180 days:
+
+1. Known traders: `GET https://fillscope.vercel.app/app/known.json` (one JSON map of address to `[name, X handle]`; 159 wallets on 7 Dec). `trace.py labels` reads it. The page `/top` shows each name's source; some are unverified tracker tags, so treat a hit as a third-party label.
+2. Report: open `https://fillscope.vercel.app/w/<address>` in a browser (`trace.py risk` prints the link). The page computes in the browser, so a plain fetch returns no numbers. Read the habits score (1-99), its tier (`Danger zone`, `Coin flip`, `Winner habits`), the six habits (typical size to account, turnover a day, fees per 30 days, limit-fill share, median hold, trades a week) and the leak tags. The score looks only at how the wallet trades, never at P&L. `/method` explains every range.
+3. Quote the Fillscope score and tier next to the tag, with the date. No browser: say Fillscope was not read and tag `unknown`.
+
+Tags, from that evidence only:
 - `copyable-edge`: directional trades at public prices that a follower could have taken;
 - `unrepeatable-seat`: the profit depends on something a follower cannot have, such as market-making rebates, an allocation, an airdrop, or size and speed;
 - `infrastructure`: a bridge, vault, exchange or market-maker inventory account, not a trader;
-- `unknown`: not enough evidence. Use this by default. When the wallet is tied to public posts, add words vs fills: dated claim, first fill and average entry, invalidation said vs used.
+- `unknown`: not enough evidence, or Fillscope not read. Use this by default.
+
+When the wallet is tied to public posts, add words vs fills: dated claim, first fill and average entry, invalidation said vs used.
 
 ## Value on other chains
 
-Prices: `https://coins.llama.fi/prices/current/<chain>:<token>,...` with chains `ethereum`, `arbitrum`, `base`, `bsc`, `solana`, and `coingecko:bitcoin` style ids (tested). Ignore tokens with no price or `confidence` under 0.9.
+Prices: `https://coins.llama.fi/prices/current/<chain>:<token>,...` with chains `ethereum`, `arbitrum`, `base`, `bsc`, `solana`, and `coingecko:bitcoin` style ids (tested 7 Dec). Ignore tokens with no price or `confidence` under 0.9.
 
-EVM RPCs (tested): Ethereum `https://ethereum-rpc.publicnode.com`, Arbitrum `https://arb1.arbitrum.io/rpc`, Base `https://mainnet.base.org`, BSC `https://bsc-dataseed.binance.org`, HyperEVM `https://rpc.hyperliquid.xyz/evm`.
+EVM RPCs (all five tested 7 Dec): Ethereum `https://ethereum-rpc.publicnode.com`, Arbitrum `https://arb1.arbitrum.io/rpc`, Base `https://mainnet.base.org`, BSC `https://bsc-dataseed.binance.org`, HyperEVM `https://rpc.hyperliquid.xyz/evm`.
 1. Native + code + nonce in one JSON-RPC batch: `eth_getBalance`, `eth_getCode`, `eth_getTransactionCount`.
-2. Tokens: Ethereum `https://api.ethplorer.io/getAddressInfo/<addr>?apiKey=freekey` (Ethplorer's public demo key; tested) or `https://eth.blockscout.com/api/v2/addresses/<addr>/tokens?type=ERC-20` (tested; Arbitrum and Base Blockscout hosts can block a shell). Other chains: token contracts from the transfer history, `balanceOf` (`0x70a08231` + padded address) through the RPC, priced with DefiLlama. Drop tokens with no price and look-alike symbols; report the count dropped.
-3. Aave V3: `eth_call` `getUserAccountData(address)` (`0xbf92857c` + padded address) on the Pool. Ethereum Pool `0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2` (tested). Arbitrum `0x794a61358D6845594F94dc1DB02A252b5b4814aD`, Base `0xA238Dd80C259a72e81d7e4664a9801593F98d1c5` (untested). Subtract debt.
+2. Tokens: Ethereum `https://api.ethplorer.io/getAddressInfo/<addr>?apiKey=freekey` (Ethplorer's public demo key; tested 7 Dec) or `https://eth.blockscout.com/api/v2/addresses/<addr>/tokens?type=ERC-20` (tested 7 Dec; it timed out on an exchange wallet with thousands of tokens, so use Ethplorer for those). The Arbitrum and Base Blockscout hosts returned 403 to the shell on 7 Dec; use the next line for those chains. Other chains: token contracts from the transfer history, `balanceOf` (`0x70a08231` + padded address) through the RPC, priced with DefiLlama. Drop tokens with no price and look-alike symbols; report the count dropped.
+3. Aave V3: `eth_call` `getUserAccountData(address)` (`0xbf92857c` + padded address) on the Pool. Ethereum Pool `0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2`, Arbitrum `0x794a61358D6845594F94dc1DB02A252b5b4814aD`, Base `0xA238Dd80C259a72e81d7e4664a9801593F98d1c5` (all three answered on 7 Dec). Subtract debt.
 4. Other DeFi: a portfolio site in the browser for the few wallets that matter; otherwise say DeFi beyond Aave is not covered.
 
-Solana: RPC `https://api.mainnet-beta.solana.com` (tested; rate-limited). `getBalance`; `getTokenAccountsByOwner` with `jsonParsed` for `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA` and Token-2022 `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`. Prices: `https://lite-api.jup.ag/price/v3?ids=<mints>` (tested) or DefiLlama.
+Solana: RPC `https://api.mainnet-beta.solana.com` (tested 7 Dec; rate-limited, so sleep a second between calls). `getBalance`; `getTokenAccountsByOwner` with `jsonParsed` for `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA` and Token-2022 `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`. Prices: `https://lite-api.jup.ag/price/v3?ids=<mints>` (tested 7 Dec) or DefiLlama.
 
-Bitcoin: `https://mempool.space/api/address/<addr>` (tested; fallback `https://blockstream.info/api/address/<addr>`). Balance in sats = `chain_stats.funded_txo_sum - chain_stats.spent_txo_sum`.
+Bitcoin: `https://mempool.space/api/address/<addr>` (tested 7 Dec; fallback `https://blockstream.info/api/address/<addr>`, also tested and equal). Balance in sats = `chain_stats.funded_txo_sum - chain_stats.spent_txo_sum`.
 
-## Other perp and prediction venues (all tested; empty or "not found" = no account)
+## Other perp and prediction venues (all tested 7 Dec; an empty list or "not found" = no account)
+
+Lighter answers HTTP 400 `account not found` and BULK answers HTTP 404 `ACCOUNT_NOT_FOUND` for a wallet with no account: read those as "no account", not as a failed call.
 
 | Venue | Address | Call |
 |---|---|---|
 | Aster | EVM | `POST https://tapi.asterdex.com/info` `{"id":1,"jsonrpc":"2.0","method":"aster_getBalance","params":["<addr>","latest"]}` |
 | Lighter | EVM | `GET https://mainnet.zklighter.elliot.ai/api/v1/accountsByL1Address?l1_address=<addr>`, then `/api/v1/account?by=index&value=<n>` |
-| GMX v2 (Arbitrum) | EVM | GraphQL `POST https://gmx.squids.live/gmx-synthetics-arbitrum:prod/api/graphql`, `{positions(where:{account_eq:"<addr>"}){id sizeInUsd isLong}}` |
+| GMX v2 (Arbitrum) | EVM | GraphQL `POST https://gmx.squids.live/gmx-synthetics-arbitrum:prod/api/graphql`, `{positions(limit:50,where:{account_eq:"<addr>"}){id sizeInUsd isLong}}` (the `limit` is required; without it the call fails with "response might exceed the size limit") |
 | Jupiter Perps | Solana | `GET https://perps-api.jup.ag/v1/positions?walletAddress=<addr>` |
 | Phoenix Perps | Solana | `GET https://perp-api.phoenix.trade/trader/<authority>/state` |
 | BULK | Solana | `POST https://exchange-api.bulk.trade/api/v1/account` `{"type":"fullAccount","user":"<pubkey>"}` |
 | Pacifica | Solana | `GET https://api.pacifica.fi/api/v1/positions?account=<addr>` |
-| Polymarket | EVM | `GET https://data-api.polymarket.com/v2/positions?user=<addr>` |
+| Polymarket | EVM | `GET https://data-api.polymarket.com/v2/positions?user=<addr>` (v1 is retired and answers 410) |
 
 Not readable by wallet: Variational (report Arbitrum deposits instead), centralized exchanges (deposits and withdrawals only). Derive: explorer `https://explorer.derive.xyz/api/v2/addresses/<addr>` for balances; positions need login. When a venue cannot be read, report the amount deposited to it.
 
 ## Labels, in order
 
 1. Your own label file, if you keep one.
-2. Hyperliquid: leaderboard `displayName`, `globalAliases`, `vaultDetails`.
-3. EVM: `https://metadata.services.blockscout.com/api/v1/metadata?addresses=<addr>&chainId=<id>&tagsLimit=5` (tested).
-4. Bitcoin: `https://www.walletexplorer.com/api/1/address-lookup?address=<addr>&caller=wallet-tracer` (tested).
+2. Hyperliquid: leaderboard `displayName`, `globalAliases`, Fillscope known traders (`https://fillscope.vercel.app/app/known.json`), `vaultDetails`. `trace.py labels` runs all four.
+3. EVM: `https://metadata.services.blockscout.com/api/v1/metadata?addresses=<addr>&chainId=<id>&tagsLimit=5` (tested 7 Dec).
+4. Bitcoin: `https://www.walletexplorer.com/api/1/address-lookup?address=<addr>&caller=wallet-tracer` (tested 7 Dec).
 5. Browser, for the few addresses that matter: Arkham, Etherscan, DeBank, Solscan, Hyperdash pages.
 
 ## Related wallets (only when asked)

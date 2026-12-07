@@ -31,7 +31,7 @@ Or copy the folder:
 cp -r skills/wallet-tracer ~/.agents/skills/wallet-tracer
 ```
 
-Needs Python 3.9 or later (standard library only) and network access to `api.hyperliquid.xyz`, `stats-data.hyperliquid.xyz` and `api.hypurrscan.io`. No API key.
+Needs Python 3.9 or later (standard library only) and network access to `api.hyperliquid.xyz`, `stats-data.hyperliquid.xyz`, `api.hypurrscan.io` and `fillscope.vercel.app`. No API key.
 
 ## Use the scripts directly
 

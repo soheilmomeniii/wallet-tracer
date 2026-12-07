@@ -172,6 +172,22 @@ class AccountValue(unittest.TestCase):
         self.assertEqual(hl.wallet_now(self.client("default"), ME)["account_value_usd"], 1400)
 
 
+class Labels(unittest.TestCase):
+    def test_fillscope_known_traders_is_a_label_source(self):
+        orig_rows, orig_cached = hl.leaderboard_rows, hl.cached_json
+        hl.leaderboard_rows = lambda: [{"ethAddress": ME, "displayName": None}]
+        hl.cached_json = lambda url, name, max_age=3600: (
+            {ME.upper().replace("0X", "0x"): ["Some Trader", "handle"]} if "fillscope" in url else {})
+        try:
+            got = hl.hl_labels(FakeClient(extra={"vaultDetails": None}), ME)
+        finally:
+            hl.leaderboard_rows, hl.cached_json = orig_rows, orig_cached
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]["label"], got[0]["x_handle"]), ("Some Trader", "handle"))
+        self.assertIn("Fillscope", got[0]["source"])
+        self.assertEqual(hl.fillscope_report_url(ME.upper()), "https://fillscope.vercel.app/w/" + ME)
+
+
 class Detect(unittest.TestCase):
     def test_chains(self):
         self.assertEqual(hl.detect_chain(ME), "evm")

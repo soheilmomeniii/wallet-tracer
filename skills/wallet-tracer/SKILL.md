@@ -59,8 +59,9 @@ Each prints JSON. Report from that JSON; do not retype or re-add the numbers.
    - The public API drops old fills. The script measures this as `coverage` (fills volume against the wallet's all-time volume). When `history_capped` is true, the totals cover the fill window only: state the window and do not compare them with an all-time claim.
    - When history is complete and a claim check fails, rows are missing; fix it before reporting.
    - Then run `trace.py risk` for the risk row (`references/sources.md`).
+   - Before giving a wallet type tag, check Fillscope: open the `fillscope_report` link from the risk output and read the habits score and tier. No browser: tag `unknown` and say Fillscope was not read.
 
-6. **Labels.** `trace.py labels` for Hyperliquid, then the other label sources in order, keeping the source of each label. No label anywhere: write `unlabelled`. A guess from size or behaviour goes in a separate `likely` line.
+6. **Labels.** `trace.py labels` for Hyperliquid (leaderboard name, Hypurrscan, Fillscope known traders, vaults), then the other label sources in order, keeping the source of each label. No label anywhere: write `unlabelled`. A guess from size or behaviour goes in a separate `likely` line.
 
 7. **Reply.** In this order:
    - the full address in backticks, then a Hyperliquid trader link such as [Hyperdash](https://hyperdash.info/trader/<address>) (an explorer link for non-Hyperliquid chains);
@@ -80,6 +81,7 @@ Each prints JSON. Report from that JSON; do not retype or re-add the numbers.
 - The account value is the script's `account_value_usd`, not perp plus spot.
 - If fills were read and the source states volume or P&L, your totals match it, or you say they do not and why (missing rows, or history capped).
 - No scan is still running without the user knowing; any scan you stopped is reported with how far it got.
+- Any wallet type tag has the Fillscope score and tier beside it, or the tag is `unknown`.
 - Gaps are listed.
 
 ## Mistakes to avoid
