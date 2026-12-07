@@ -1,35 +1,47 @@
 # Wallet tracer: calls and sources
 
-(tested) = answered from the shell on 24 Nov 2026.
+(tested) = answered from the shell on 24 Nov 2026. (tested 7 Dec) = answered again on 7 Dec 2026 while the scripts were written. Endpoints change; when a call fails, say so and list it under gaps.
+
+The Hyperliquid calls below are already coded in `scripts/hl.py`. This file is the reference for what they do and for everything the scripts do not cover.
 
 ## Detect the chain
 
-- `0x` + 40 hex: EVM address. The same address is valid on Hyperliquid, Ethereum, Arbitrum, Base, BSC and HyperEVM; check all.
-- Base58, 32-44 chars: Solana.
-- `bc1...`, `1...` or `3...`: Bitcoin.
+Run `python3 scripts/trace.py chain <address>`.
+
+- `0x` + 40 hex: EVM address. The same address is valid on Hyperliquid, Ethereum, Arbitrum, Base, BSC and HyperEVM. Read Hyperliquid first; read the others only when asked or when the funding ledger shows money going there.
+- `bc1...`: Bitcoin.
+- Base58 starting `1` or `3`, 26-35 chars, with a valid Base58Check checksum: Bitcoin (legacy). Check the checksum, because Solana addresses can also start with `1` or `3`.
+- Other Base58 that decodes to 32 bytes: Solana.
 
 ## Hyperliquid
 
-- Leaderboard: `GET https://stats-data.hyperliquid.xyz/Mainnet/leaderboard` (about 38 MB; `leaderboardRows[]` with `ethAddress`, `accountValue`, `windowPerformances`, `displayName`). (tested) It holds only part of all wallets.
-- All reads: `POST https://api.hyperliquid.xyz/info`. Use Python `urllib`; `curl` sometimes returns `null` through a proxy. Retries with backoff and a long timeout; the public endpoint rate-limits, so do not run two scans against it at once.
-- Perps: `{"type":"clearinghouseState","user":addr}` (`marginSummary.accountValue`, positions). Builder markets (`xyz:AAPL` style): add `"dex":"<name>"`; list dexes with `{"type":"perpDexs"}`. (tested)
-- Spot: `spotClearinghouseState` balances times mid from `spotMetaAndAssetCtxs` (USDC-quoted pairs with a live `midPx` and non-zero `dayNtlVlm` only; dead pairs show a stale mark of 1.0).
+- Leaderboard: `GET https://stats-data.hyperliquid.xyz/Mainnet/leaderboard` (about 38 MB; `leaderboardRows[]` with `ethAddress`, `accountValue`, `windowPerformances`, `displayName`). (tested 7 Dec: 47,628 rows) It holds only part of all wallets. Its `accountValue` is the whole account, so it can be far above the perp value of a unified account.
+- All reads: `POST https://api.hyperliquid.xyz/info`. Use Python `urllib`; `curl` sometimes returns `null` through a proxy. Retries with backoff and a long timeout. The public endpoint allows 1,200 weight per minute per IP and `clearinghouseState` costs 2, so 10 calls a second is the ceiling; `find.py` defaults to 6. Do not run two scans against it at once.
+- Perps: `{"type":"clearinghouseState","user":addr}` (`marginSummary.accountValue`, positions). Builder markets (`xyz:AAPL` style): add `"dex":"<name>"`; list dexes with `{"type":"perpDexs"}`. (tested 7 Dec)
+- Account mode: `{"type":"userAbstraction","user":addr}` returns `default`, `disabled`, `unifiedAccount`, `portfolioMargin` or `dexAbstraction`. (tested 7 Dec) In `unifiedAccount` and `portfolioMargin` the perp `accountValue` is a view of the collateral held in spot. Account value = spot value; do not add perp. In the other modes, account value = perp + spot. Checked on 10 accounts against `{"type":"portfolio","user":addr}` (latest `day` `accountValueHistory`), which matched to the dollar when every token had a price. `dexAbstraction` was not seen in the sample and is treated as perp + spot.
+- Spot: `spotClearinghouseState` balances times mid from `spotMetaAndAssetCtxs` (USDC-quoted pairs with a live `midPx` and non-zero `dayNtlVlm` only; dead pairs show a stale mark of 1.0). Match each pair to its price by name (`universe[].name` = `ctx.coin`). The two lists differ in length (361 pairs, 1,201 contexts on 7 Dec), so joining them by position gives wrong prices. Tokens with no live USDC pair are listed as unpriced, not valued.
 - Vault deposits `{"type":"userVaultEquities","user":addr}`; staking `{"type":"delegatorSummary","user":addr}`; sub-accounts `{"type":"subAccounts","user":addr}`. (all tested)
-- Funding ledger: `{"type":"userNonFundingLedgerUpdates","user":addr,"startTime":0}`, paging from the last row's `time` while 500 rows return, dropping duplicates by `hash` or `nonce`. `send` and `spotTransfer` carry `user` and `destination`.
-- Fills: `userFillsByTime`, 2,000 rows per page, start at 0, next page from the last fill's `time`, drop duplicates by `tid` (key `tid`, `oid`, `time`, `sz`, `px`). Stop when a page returns under 2,000 rows or adds no new fills. Volume = sum of `px * sz`; net P&L = sum of `closedPnl` minus `fee`. Flat-to-flat episodes are the unit for win rate and payoff; say when a wallet is almost never flat.
+- Funding ledger: `{"type":"userNonFundingLedgerUpdates","user":addr,"startTime":0}`, paging from the last row's `time` until a page adds no new row. Do not rely on a page size: one call returned 830 rows on 7 Dec. Drop a row only when both its `hash` and its whole `delta` repeat, because one transaction can carry several rows. `send`, `spotTransfer` and `internalTransfer` carry `user` and `destination`; a `send` from the wallet to itself is a move between perp, spot and dexes, not funding.
+- Fills: `userFillsByTime`, 2,000 rows per page, start at 0, next page from the last fill's `time`, drop duplicates by `tid`. Stop when a page returns under 2,000 rows. Keep the API's order inside one millisecond; `tid` is not in time order. Volume = sum of `px * sz`; net P&L = sum of `closedPnl` minus `fee`. Funding payments are not in fills. `fee` is taken to include `builderFee` (untested). A spot buy pays its fee in the token bought; convert it at the fill price.
+- Fill history is not complete. The docs say only the 10,000 most recent fills are available. On 7 Dec a busy wallet returned 82,478 fills covering its last 9 days and nothing older, so the cut is not a fixed count. Measure it: `{"type":"portfolio","user":addr}` gives all-time volume (`allTime.vlm`); fills volume divided by that is the coverage. Under 98%, or a first fill with a non-zero `startPosition`, means history is capped. TWAP fills sit in `userTwapSliceFills` (2,000 most recent).
+- Flat-to-flat episodes are the unit for win rate and payoff; say when a wallet is almost never flat. An episode whose first fill already had a position is partial and is left out of win rate and payoff.
 - Names: leaderboard `displayName`; `https://api.hypurrscan.io/globalAliases` (one JSON map of address to name; tested); `{"type":"vaultDetails","vaultAddress":addr}` for vaults.
-- Position search with no address: a paced scan of the address index plus the leaderboard, with a progress file. Do not run two scans at once.
+- Position search with no address: `scripts/find.py plan`, then `scan`. Candidates are three lists: leaderboard rows at or above the floor (largest first), every address in Hypurrscan `globalAliases`, and your own address file (`--addresses`, one address per line; keep one if you collect wallets). There is no public list of every Hyperliquid account, so a wallet in none of the three cannot be found. Floor = half the margin the position needs (size x entry / leverage / 2); no size on the card means no floor; never an upper cap. Match = coin, side, entry within the card's rounding, size within 1%, leverage if shown. The scan keeps a progress file, resumes from it, takes a lock so two scans cannot run at once, and stops at the first match unless `--all-matches`. On 7 Dec a size-known scan planned 19,380 accounts and 54 minutes at 6 calls a second.
 
 ## Risk row (Hyperliquid target)
 
-Compute in code from `clearinghouseState` and paged fills; leave a field empty when data is missing:
-1. gross leverage = total position notional / account value;
+`python3 scripts/trace.py risk <address>`. A field is empty when the data cannot support it:
+1. gross leverage = total position notional / account value (the account value from the mode rule above);
 2. distance to liquidation per position = |liquidation price - mark| / mark (flag under 10%);
-3. share of adds made at a worse price than the running average entry (flag over 25% of add notional);
-4. average loss / average win over closed episodes (payoff), plus win rate, never win rate alone;
-5. share of realised P&L from the top 4 episodes, and the P&L without them;
-6. peak open gain vs realised P&L if fills allow.
-State the fill window and whether the history is capped. Wallet type tag, from evidence only: `copyable-edge`, `unrepeatable-seat`, `infrastructure`, `unknown`. When the wallet is tied to public posts, add words vs fills: dated claim, first fill and average entry, invalidation said vs used.
+3. adds into loss = share of add notional bought below the running average entry on a long, or sold above it on a short, that is, averaging down (flag over 25%);
+4. payoff = average win / average loss over closed episodes (above 1 means the wins are bigger), plus win rate, never win rate alone;
+5. share of realised P&L from the top 4 episodes, and the P&L without them (the share is empty when realised P&L is not positive);
+6. peak open gain vs realised P&L: needs price history, so the script leaves it empty.
+State the fill window and whether the history is capped. Wallet type tag, from evidence only:
+- `copyable-edge`: directional trades at public prices that a follower could have taken;
+- `unrepeatable-seat`: the profit depends on something a follower cannot have, such as market-making rebates, an allocation, an airdrop, or size and speed;
+- `infrastructure`: a bridge, vault, exchange or market-maker inventory account, not a trader;
+- `unknown`: not enough evidence. Use this by default. When the wallet is tied to public posts, add words vs fills: dated claim, first fill and average entry, invalidation said vs used.
 
 ## Value on other chains
 
@@ -76,6 +88,6 @@ Same-owner signals, strongest first: round amount to a fresh wallet that then op
 
 Count only native coin or priced-token transfers, to drop spam and address-poisoning dust.
 
-Known infrastructure: Hyperliquid bridge (Arbitrum) `0x2df1c51e09aecf9cacb7bc98cb1742757f163df7`; CCTP forwarder `0xa95d9c1f655341597c94393fddc30cf3c08e4fce` (Arbitrum) and `0x6b9e773128f453f5c2c60935ee2de2cbc5390a24` (HL side); Unit bridge account `0xa822a9ceb6d6cb5b565bd10098abcfa9cf18d748`; Binance 14 `0x28c6c06298d514db089934071355e5743bf21d60`.
+Known infrastructure (also in `scripts/hl.py`, which marks these in the ledger): Hyperliquid bridge (Arbitrum) `0x2df1c51e09aecf9cacb7bc98cb1742757f163df7`; CCTP forwarder `0xa95d9c1f655341597c94393fddc30cf3c08e4fce` (Arbitrum) and `0x6b9e773128f453f5c2c60935ee2de2cbc5390a24` (HL side); Unit bridge account `0xa822a9ceb6d6cb5b565bd10098abcfa9cf18d748`; Binance 14 `0x28c6c06298d514db089934071355e5743bf21d60`.
 
 CSV when asked: one row per address with layer, path, chain(s), label, label source, type, wallet_type, links, value now, DeFi debt, USD in and out, transfers, first and last date, same-owner signal.

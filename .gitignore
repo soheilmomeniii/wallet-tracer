@@ -1,4 +1,6 @@
 __pycache__/
 *.pyc
 *.bak-*
-
+*.part
+*.lock
+wallet-scan-progress.json
